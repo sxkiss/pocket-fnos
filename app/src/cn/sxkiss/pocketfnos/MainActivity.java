@@ -96,7 +96,6 @@ public class MainActivity extends Activity {
             stepTitles[i].setTextSize(16);
             stepTitles[i].setTypeface(Typeface.DEFAULT_BOLD);
             stepTitles[i].setTextColor(COLOR_SUB);
-            stepTitles[i].setWeightSum(1);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             row.addView(stepTitles[i], tp);

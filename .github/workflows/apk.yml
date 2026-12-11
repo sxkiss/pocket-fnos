@@ -75,9 +75,7 @@ jobs:
           mkdir -p app/assets
           if [ ! -f app/assets/7zz ]; then
             curl -fsSL -o /tmp/7zz.tar.xz \
-              "https://7-zip.org/a/7z2408-linux-arm64.tar.xz" || \
-            curl -fsSL -o /tmp/7zz.tar.xz \
-              "https://github.com/ip7z/7zip/releases/download/24.08/7z2408-linux-arm64.tar.xz"
+              "https://7-zip.org/a/7z2301-linux-arm64.tar.xz"
             mkdir -p /tmp/7zzx && tar -xJf /tmp/7zz.tar.xz -C /tmp/7zzx 7zz
             cp /tmp/7zzx/7zz app/assets/7zz && chmod +x app/assets/7zz
           fi
