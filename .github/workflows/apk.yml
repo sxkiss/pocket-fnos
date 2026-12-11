@@ -1,0 +1,91 @@
+name: APK
+
+# 口袋飞牛 APK 远程构建：push 到 test 分支触发构建（产物存 artifact），
+# 推 tag v* 同时发 Release。签名：仓库 secret ANDROID_KEYSTORE（base64 固定 keystore）
+# + ANDROID_KEYSTORE_PASSWORD —— 固定签名保证新 APK 可覆盖安装旧版。
+
+on:
+  push:
+    branches: [test, main]
+    tags: ['v*']
+    paths-ignore: ['**/*.md', 'research/**']
+  workflow_dispatch:
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 版本号取自 git tag/提交数
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 安装 Android SDK 命令行工具
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq unzip zip
+          mkdir -p "$HOME/android-sdk/cmdline-tools"
+          CMDTOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+          curl -fsSL -o /tmp/cmdtools.zip "$CMDTOOLS_URL"
+          unzip -q /tmp/cmdtools.zip -d "$HOME/android-sdk/cmdline-tools"
+          mv "$HOME/android-sdk/cmdline-tools/cmdline-tools" "$HOME/android-sdk/cmdline-tools/latest"
+          export ANDROID_HOME="$HOME/android-sdk"
+          yes | "$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+
+      - name: 签名密钥（固定 keystore，来自仓库 secret）
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          mkdir -p build
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 --decode > build/pocket-fnos.keystore
+          else
+            echo "::warning::无 ANDROID_KEYSTORE secret：本次用运行时生成的临时 key"
+          fi
+
+      - name: proot 运行时（arm64 静态版）
+        run: |
+          mkdir -p tools/proot-arm64/usr/bin
+          if [ ! -f tools/proot-arm64/usr/bin/proot ]; then
+            curl -fsSL -o /tmp/proot.deb \
+              "http://mirrors.ustc.edu.cn/debian/pool/main/p/proot/proot_5.3.0-1_arm64.deb" || \
+            curl -fsSL -o /tmp/proot.deb \
+              "http://mirrors.ustc.edu.cn/ubuntu-ports/pool/universe/p/proot/proot_5.1.0-1.3_arm64.deb"
+            mkdir -p /tmp/prootx && dpkg-deb -x /tmp/proot.deb /tmp/prootx
+            cp /tmp/prootx/usr/bin/proot tools/proot-arm64/usr/bin/proot
+          fi
+          file tools/proot-arm64/usr/bin/proot
+
+      - name: 构建 APK
+        env:
+          ANDROID_HOME: /home/runner/android-sdk
+        run: |
+          chmod +x scripts/build-apk.sh
+          scripts/build-apk.sh
+
+      - name: 上传 artifact（test 分支构建）
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocket-fnos-apk
+          path: build/apk/pocket-fnos.apk
+
+      - name: 发布 Release（仅 tag v*）
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/apk/pocket-fnos.apk
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v1') }}

@@ -1,0 +1,11 @@
+# 大体积产物不入库
+research/fnos_*.iso
+research/*.iso
+research/extract/trimfs.tgz
+research/extract/rootfs/
+research/extract/rootfs_extract.done
+research/extract/install.a64
+tools/extracted/
+*.crdownload
+*.deb
+build/
