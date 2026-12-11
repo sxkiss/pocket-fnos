@@ -42,6 +42,14 @@ if [ -f rootfs/fwprep-fnos.sh ]; then
   cp rootfs/fwprep-fnos.sh "$O/lib/arm64-v8a/libfwprep.sh"
   (cd "$O" && zip -q base.apk lib/arm64-v8a/libfwprep.sh)
 fi
+# 7zz arm64 静态版（fwprep 抽取 ISO 用，APP assets）
+if [ -f app/assets/7zz ]; then
+  mkdir -p "$O/assets"
+  cp app/assets/7zz "$O/assets/"
+  (cd "$O" && zip -q base.apk assets/7zz)
+else
+  echo "build-apk.sh: no app/assets/7zz: fwprep 无法抽取 ISO"
+fi
 # rootfs 启动脚本（proot 内执行的 /start-fnos.sh）
 if [ -f rootfs/start-fnos.sh ]; then
   cp rootfs/start-fnos.sh "$O/lib/arm64-v8a/libstart-fnos.sh"
