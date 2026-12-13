@@ -36,6 +36,7 @@ if [ -f "$R8" ]; then
 -keep public class cn.sxkiss.pocketfnos.MainActivity { *; }
 -keep public class cn.sxkiss.pocketfnos.AdminActivity { *; }
 -keep public class cn.sxkiss.pocketfnos.FnosService { *; }
+-keep public class cn.sxkiss.pocketfnos.UpdateProvider { *; }
 -keepattributes *Annotation*, LineNumberTable, SourceFile, Signature
 -dontoptimize
 -dontshrink

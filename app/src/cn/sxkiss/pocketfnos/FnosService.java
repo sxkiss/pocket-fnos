@@ -16,6 +16,7 @@ import java.util.List;
 /** fnOS 运行服务：前台保活，QEMU 虚拟机运行系统，强停即全停 */
 public class FnosService extends Service {
     private static final String CHANNEL = "fnos";
+    private FloatBall floatBall;
     static void start(Context ctx) {
         ctx.startForegroundService(new Intent(ctx, FnosService.class));
     }
@@ -34,11 +35,15 @@ public class FnosService extends Service {
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .build();
         startForeground(1, n);
+        // 灵动岛式悬浮球：可视化保活锚点，可拖动，默认左侧
+        floatBall = new FloatBall(this);
+        floatBall.show();
         // 启动流程会阻塞，必须在后台线程执行
         new Thread(this::boot, "fnos-boot").start();
     }
 
     private void boot() {
+        if (floatBall != null) floatBall.updateStatus("飞牛启动中…");
         bootQemu();
     }
 
@@ -141,6 +146,7 @@ public class FnosService extends Service {
             if (!installMode) pb.redirectOutput(clog);
             qemu = pb.start();
             log("QEMU 已启动 " + pidOf(qemu));
+            if (floatBall != null) floatBall.updateStatus(installMode ? "飞牛安装中…" : "飞牛运行中");
 
             // 安装模式：启动自动应答（选磁盘 → 确认擦除 → 完成后重启进系统）
             if (installMode) {
@@ -317,6 +323,7 @@ public class FnosService extends Service {
 
     @Override public void onDestroy() {
         if (qemu != null) qemu.destroy();
+        if (floatBall != null) floatBall.hide();
         super.onDestroy();
     }
 }

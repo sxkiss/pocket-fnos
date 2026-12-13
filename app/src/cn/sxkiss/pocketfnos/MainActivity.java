@@ -1,9 +1,11 @@
 package cn.sxkiss.pocketfnos;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
@@ -77,6 +79,29 @@ public class MainActivity extends Activity {
             sv.addView(tv);
             setContentView(sv);
         }
+        // 版本检测：有更新弹窗（用 git 仓库 releases 地址）
+        UpdateChecker.check(this);
+        // 悬浮球权限引导：未授权时提示去设置，保活悬浮球需要“显示在其他应用上层”
+        requestOverlayIfNeeded();
+    }
+
+    private void requestOverlayIfNeeded() {
+        if (android.os.Build.VERSION.SDK_INT < 23) return;
+        if (android.provider.Settings.canDrawOverlays(this)) return;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("开启悬浮球保活")
+                .setMessage("需要「显示在其他应用上层」权限，才能在启动飞牛后显示可拖动的灵动岛悬浮球，避免主 APP 被系统杀掉。")
+                .setPositiveButton("去开启", (d, w) -> {
+                    try {
+                        Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + getPackageName()));
+                        startActivity(i);
+                    } catch (Throwable t) {
+                        android.widget.Toast.makeText(this, "无法打开设置，请手动授予悬浮窗权限", android.widget.Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("暂不", null)
+                .show();
     }
 
     private void buildUi(Bundle savedInstanceState) {
