@@ -1,0 +1,23 @@
+# 大体积中间产物不入库
+research/fnos_*.iso
+research/*.iso
+research/extract/trimfs.tgz
+research/extract/rootfs/
+research/extract/rootfs_extract.done
+research/extract/install.a64
+tools/extracted/
+*.crdownload
+*.deb
+build/
+
+# QEMU 交叉编译源码树（只读中间产物，构建不需要）
+tools/qemu-bionic/qemu-system-aarch64
+tools/qemu-bionic/lib/
+tools/qemu-bionic/share/
+
+# 测试 VM 磁盘/镜像
+testvm/*.qcow2
+testvm/*.iso
+tools/qemu-bionic/uefi_code_64.fd
+
+research/extract/
