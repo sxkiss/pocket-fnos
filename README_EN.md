@@ -56,6 +56,21 @@ Get the latest APK from the [Releases page](https://github.com/sxkiss/pocket-fno
 3. Tap "Start" — first run installs the system automatically (be patient)
 4. Open the admin console and create your admin account
 
+## Troubleshooting & Logs
+
+If startup fails, freezes, or goes black, check the logs first - most issues can be pinpointed there.
+
+### Log Paths
+
+| File | Path | Description |
+|---|---|---|
+| `log.txt` | `/storage/emulated/0/Android/data/cn.sxkiss.pocketfnos/files/log.txt` | Main app log: startup, version checks, errors (2MB rolling; older log is `log.old.txt`) |
+| `console.log` | `/storage/emulated/0/Android/data/cn.sxkiss.pocketfnos/files/vm/console.log` | QEMU serial output: GRUB, kernel boot, full install/service process |
+
+Open the path above with a file manager to view/export. When reporting an issue, send both files.
+
+For a list of common log messages and their meanings, see the Chinese version of this README.
+
 ## 🔧 How It Works
 
 Full-system virtualization with QEMU — not a container, not a shell:
