@@ -57,26 +57,46 @@ public class FnosService extends Service {
      * 否则 get_dns_addr 返回 -1 → EPERM → DNS 包全部丢弃 → 飞牛系统整体没网。
      */
     private void writeResolvConf(File filesDir) {
-        try {
-            File dnsDir = new File(filesDir.getParentFile(), "dns");
-            if (!dnsDir.exists() && !dnsDir.mkdirs()) {
-                log("resolv.conf 目录创建失败: " + dnsDir);
-                return;
+        StringBuilder sb = new StringBuilder();
+        sb.append("# 口袋飞牛：libslirp 读取的上游 DNS\n");
+        String primary = VmConfig.dns(this);
+        sb.append("nameserver ").append(primary).append('\n');
+        // 备用：国内外各一，主用用户选择
+        String backup = "223.5.5.5".equals(primary) ? "119.29.29.29" : "223.5.5.5";
+        sb.append("nameserver ").append(backup).append('\n');
+        byte[] content = sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+        // 补丁写死的路径是 /data/data/<pkg>/dns/resolv.conf。
+        // 不同设备/多用户环境下 getFilesDir() 可能是 /data/user/0/<pkg>/files，
+        // 所以按 /data/data/<pkg> 和 getFilesDir().getParent() 两个候选都写一份，
+        // 保证补丁路径一定存在（两份内容相同，无副作用）。
+        String pkg = getPackageName();
+        java.util.LinkedHashSet<File> targets = new java.util.LinkedHashSet<>();
+        targets.add(new File("/data/data/" + pkg + "/dns"));
+        File parent = filesDir.getParentFile();
+        if (parent != null) targets.add(new File(parent, "dns"));
+
+        boolean anyOk = false;
+        for (File dnsDir : targets) {
+            try {
+                if (!dnsDir.exists() && !dnsDir.mkdirs()) {
+                    log("resolv.conf 目录创建失败: " + dnsDir);
+                    continue;
+                }
+                File rc = new File(dnsDir, "resolv.conf");
+                java.nio.file.Files.write(rc.toPath(), content);
+                // 立刻回读校验，确认真的可读（slirp 用 fopen 读，权限必须允许）
+                String back = new String(java.nio.file.Files.readAllBytes(rc.toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                boolean ok = back.contains(primary) && rc.canRead();
+                log("resolv.conf 写入" + (ok ? "成功" : "后校验失败") + ": " + rc.getAbsolutePath()
+                        + " (" + back.replace("\n", " | ") + ")");
+                anyOk |= ok;
+            } catch (Throwable t) {
+                log("写 resolv.conf 失败(" + dnsDir + "): " + t.getMessage());
             }
-            File rc = new File(dnsDir, "resolv.conf");
-            StringBuilder sb = new StringBuilder();
-            sb.append("# 口袋飞牛：libslirp 读取的上游 DNS\n");
-            String primary = VmConfig.dns(this);
-            sb.append("nameserver ").append(primary).append('\n');
-            // 补一个备用（国内/国际各一，主用用户选择，备用手动错开）
-            String backup = "223.5.5.5".equals(primary) ? "119.29.29.29" : "223.5.5.5";
-            sb.append("nameserver ").append(backup).append('\n');
-            java.nio.file.Files.write(rc.toPath(),
-                    sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            log("resolv.conf 已写入: " + primary + " / " + backup + " → " + rc.getAbsolutePath());
-        } catch (Throwable t) {
-            log("写 resolv.conf 失败: " + t.getMessage());
         }
+        if (!anyOk) log("⚠️ resolv.conf 全部写入失败，飞牛系统内 DNS 可能不可用");
     }
 
     /**
@@ -178,6 +198,8 @@ public class FnosService extends Service {
             // RUNPATH=$ORIGIN 已指向 nativeLibraryDir，无需 LD_LIBRARY_PATH；保险起见仍设置
             pb.environment().put("LD_LIBRARY_PATH", nld.getAbsolutePath());
             pb.environment().put("TMPDIR", getCacheDir().getAbsolutePath());
+            // 打开 libslirp 的 misc 调试（会打印它读到的 DNS 地址），便于排查系统内没网
+            pb.environment().put("SLIRP_DEBUG", "misc");
             // 安装模式：不重定向输出，改为接管 stdin/stdout——自动应答需要读写串口。
             // 运行模式：仍写 console.log 便于跟踪。
             final File clog = new File(vm, "console.log");
