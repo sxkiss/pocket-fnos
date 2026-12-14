@@ -261,7 +261,53 @@ public class MainActivity extends Activity {
     }
 
 
-    private void autoStart() { runStep(0); }
+    private void autoStart() {
+        // 重开 APP 时先检测后台飞牛是否还在跑：
+        // 点返回只杀前台 Activity，FnosService（含 QEMU + 悬浮球）是独立前台服务，仍活着。
+        // 若管理页端口能拿到真实 HTTP 响应，直接恢复"运行中"界面，不重新走四步向导。
+        new Thread(() -> {
+            int runningPort = detectRunningFnos();
+            if (runningPort > 0) {
+                Logger.i("检测到飞牛已在后台运行（端口 " + runningPort + "），恢复运行界面");
+                ui.post(() -> restoreRunningState(runningPort));
+            } else {
+                ui.post(() -> runStep(0));
+            }
+        }, "fnos-recheck").start();
+    }
+
+    /**
+     * 快速检测后台飞牛是否在运行。
+     * 管理页端口能拿到非空 HTTP 响应即认为在跑（hostfwd 监听不代表 guest 就绪，必须真实响应）。
+     * 返回运行中的端口，0=未运行。
+     */
+    private int detectRunningFnos() {
+        java.util.LinkedHashSet<Integer> candidates = new java.util.LinkedHashSet<>();
+        candidates.add(5666);
+        candidates.add(5667);
+        for (int[] p : VmConfig.ports(this)) candidates.add(p[0]);
+        for (int port : candidates) {
+            if (!Http.probe("http://127.0.0.1:" + port)) continue;
+            try {
+                String body = Http.get("http://127.0.0.1:" + port + "/");
+                if (body != null && !body.isEmpty()) return port;
+            } catch (Throwable ignored) { }
+        }
+        return 0;
+    }
+
+    /** 恢复"飞牛运行中"界面：四步全绿，显示管理页按钮，隐藏启动按钮 */
+    private void restoreRunningState(int port) {
+        lastPort = port;
+        done(0, "✓ 设备兼容");
+        done(1, "✓ 系统镜像已存在（跳过下载）");
+        done(2, "✓ 镜像就位");
+        done(3, "✓ 飞牛运行中（后台）");
+        setDetail(3, "飞牛系统正在后台运行，可直接打开管理页");
+        for (int i = 0; i < 4; i++) stepTitles[i].setTextColor(COLOR_OK);
+        nextBtn.setVisibility(View.GONE);
+        adminBtn.setVisibility(View.VISIBLE);
+    }
 
     private void advance() {
         int next = -1;
