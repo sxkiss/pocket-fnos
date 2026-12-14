@@ -39,8 +39,10 @@ public class UpdateChecker {
                 String cur = pi.versionName;
                 int cmp = compareVersion(cur, stripV(tag));
                 Logger.i("版本检测: 当前 " + cur + " / 最新 " + stripV(tag) + " → " + (cmp < 0 ? "有更新" : "已是最新"));
-                if (cmp < 0 && apkUrl != null) {
+                if (cmp < 0) {
+                    // 即使解析不到 APK 直链也要弹窗（给下载页入口），不能静默不提示
                     final String fTag = stripV(tag), fBody = body, fUrl = apkUrl;
+                    if (apkUrl == null) Logger.i("版本检测: 未解析到 APK 直链，弹窗改为打开下载页");
                     activity.runOnUiThread(() -> showUpdateDialog(activity, fTag, fBody, fUrl));
                 }
             } catch (Throwable t) {
@@ -55,7 +57,22 @@ public class UpdateChecker {
         String notes = (body == null || body.trim().isEmpty()) ? "修复与优化，请更新。" : body.trim();
         if (notes.length() > 500) notes = notes.substring(0, 500) + "…";
         b.setMessage("当前版本可更新到 " + tag + "\n\n" + notes);
-        b.setPositiveButton("下载更新", (d, w) -> downloadAndInstall(a, url, tag));
+        if (url != null) {
+            // 有 APK 直链：应用内下载安装
+            b.setPositiveButton("下载更新", (d, w) -> downloadAndInstall(a, url, tag));
+        } else {
+            // 无直链：退化为打开 release 页面，由用户手动下载
+            b.setPositiveButton("去下载页", (d, w) -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://github.com/" + REPO + "/releases/latest"));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    a.startActivity(i);
+                } catch (Throwable t) {
+                    Toast.makeText(a, "打开失败: " + t.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+        }
         b.setNegativeButton("稍后", null);
         b.show();
     }
@@ -151,14 +168,21 @@ public class UpdateChecker {
         return sb.toString();
     }
 
-    /** 从 releases JSON 的 assets 里取第一个 .apk 的 browser_download_url */
+    /**
+     * 从 releases JSON 的 assets 里取第一个 .apk 的 browser_download_url。
+     *
+     * 注意：搜索串必须带引号（"browser_download_url"），因为 jsonStr 是按
+     * marker="key" 去找的。之前用不带引号的 "browser_download_url" 定位后再
+     * substring，导致 jsonStr 找不到带引号的 marker → 永远返回 null →
+     * 有新版本也不弹窗（日志却显示"有更新"）。
+     */
     private static String firstApkUrl(String json) {
         int from = 0;
         while (true) {
-            int i = json.indexOf("browser_download_url", from);
+            int i = json.indexOf("\"browser_download_url\"", from);
             if (i < 0) return null;
             String u = jsonStr(json.substring(i), "browser_download_url");
-            from = i + 20;
+            from = i + 22;   // "\"browser_download_url\"" 长度 22，跳过当前避免死循环
             if (u != null && u.toLowerCase().endsWith(".apk")) return u;
         }
     }
