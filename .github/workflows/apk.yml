@@ -6,6 +6,9 @@ name: APK
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
 
 concurrency:
   group: apk-${{ github.ref }}
@@ -69,14 +72,23 @@ jobs:
           ANDROID_HOME: /home/runner/android-sdk
         run: |
           chmod +x scripts/build-apk.sh
-          # 版本号：tag 触发用 tag 名（去掉 v），手动触发用 main-<run号>
+          # 版本号：
+          #   tag 触发（如 v1.5.2-236）→ 名称取 tag 去掉 v 的版本段，vc 取 tag 末尾数字
+          #   手动触发 → main-<run号>，vc 基线 300 保证大于历史已发版本
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            VER="${GITHUB_REF_NAME#v}"
+            TAG="${GITHUB_REF_NAME#v}"
+            # 形如 1.5.2-236：短横线后为 versionCode
+            if [[ "$TAG" == *-* ]]; then
+              VER="${TAG%-*}"
+              VC="${TAG##*-}"
+            else
+              VER="$TAG"
+              VC=$((300 + GITHUB_RUN_NUMBER))
+            fi
           else
             VER="main-${GITHUB_RUN_NUMBER}"
+            VC=$((300 + GITHUB_RUN_NUMBER))
           fi
-          # vc 基线 300 保证大于历史已发 vc233
-          VC=$((300 + GITHUB_RUN_NUMBER))
           echo "构建版本: $VER ($VC)"
           VERSION_NAME="$VER" VERSION_CODE="$VC" scripts/build-apk.sh
 

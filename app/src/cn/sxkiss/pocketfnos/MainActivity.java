@@ -206,21 +206,6 @@ public class MainActivity extends Activity {
         adminBtn.setPadding(0, dp(12), 0, dp(12));
         adminBtn.setVisibility(View.GONE);
         adminBtn.setOnClickListener(v -> AdminActivity.open(this, lastPort));
-        // 长按重置系统（仅清系统盘）
-        adminBtn.setOnLongClickListener(v -> {
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("重置飞牛系统")
-                    .setMessage("只清除系统盘并重装，数据盘里的文件全部保留。\n\n确认重置？")
-                    .setNegativeButton("取消", null)
-                    .setPositiveButton("重置系统", (d, w) -> {
-                        QemuLauncher.resetSystem(filesDir);
-                        Logger.i("已重置系统盘（数据盘保留）");
-                        finish();
-                        startActivity(getIntent());
-                    })
-                    .show();
-            return true;
-        });
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         alp.setMargins(0, dp(10), 0, 0);
@@ -242,6 +227,23 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         clp2.setMargins(0, dp(10), 0, 0);
         root.addView(cfgBtn, clp2);
+
+        // 重置飞牛系统（常驻：不管飞牛能否启动都能重置，故障恢复用）
+        Button resetBtn = new Button(this);
+        resetBtn.setText("重置飞牛系统");
+        resetBtn.setTextSize(15);
+        resetBtn.setTextColor(Color.parseColor("#FFB454"));
+        GradientDrawable rb = new GradientDrawable();
+        rb.setColor(COLOR_CARD);
+        rb.setCornerRadius(dp(14));
+        rb.setStroke(dp(1), Color.parseColor("#FFB454"));
+        resetBtn.setBackground(rb);
+        resetBtn.setPadding(0, dp(12), 0, dp(12));
+        resetBtn.setOnClickListener(v -> showResetDialog());
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.setMargins(0, dp(10), 0, 0);
+        root.addView(resetBtn, rlp);
 
         TextView foot = new TextView(this);
         foot.setText("无需 root · 数据保存在 APP 私有空间");
@@ -407,13 +409,13 @@ public class MainActivity extends Activity {
 
     private int lastPort = 5666;
 
-    /** QEMU 模式：宿主 8001 转发 guest 5666（安装阶段较慢，给足 30 分钟） */
+    /** QEMU 模式：默认映射宿主 5666/5667 直通 guest 5666/5667（安装阶段较慢，给足 30 分钟） */
     private int detectPortQemu() {
         boolean logged = false;
         for (int i = 0; i < 360; i++) {
             // 注意：QEMU hostfwd 一启动就监听宿主端口，TCP 通不代表 guest 服务就绪，
             // 必须拿到真实 HTTP 响应才算飞牛已起（否则会误报"就绪"）
-            for (int p : new int[]{8001, 8002}) {
+            for (int p : new int[]{5666, 5667}) {
                 if (!Http.probe("http://127.0.0.1:" + p)) continue;
                 try {
                     String body = Http.get("http://127.0.0.1:" + p + "/");
@@ -461,6 +463,21 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setHeight(h);
         return t;
+    }
+
+    /** 重置系统盘（数据盘保留）——常驻入口与长按入口共用 */
+    private void showResetDialog() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("重置飞牛系统")
+                .setMessage("只清除系统盘并重装，数据盘里的文件全部保留。\n\n此操作会重新安装飞牛，首次较慢。\n\n确认重置？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("重置系统", (d, w) -> {
+                    QemuLauncher.resetSystem(filesDir);
+                    Logger.i("已重置系统盘（数据盘保留）");
+                    finish();
+                    startActivity(getIntent());
+                })
+                .show();
     }
 
     /**
@@ -542,6 +559,14 @@ public class MainActivity extends Activity {
         portBtn.setOnClickListener(v -> showPortDialog());
         box.addView(portBtn);
 
+        Button dnsBtn = new Button(this);
+        dnsBtn.setText("DNS 设置（当前：" + VmConfig.dns(this) + "）");
+        dnsBtn.setTextSize(14);
+        dnsBtn.setTextColor(DLG_ACCENT);
+        dnsBtn.setPadding(0, dp(10), 0, 0);
+        dnsBtn.setOnClickListener(v -> showDnsDialog());
+        box.addView(dnsBtn);
+
         new android.app.AlertDialog.Builder(this)
                 .setTitle("资源配置")
                 .setView(box)
@@ -555,6 +580,94 @@ public class MainActivity extends Activity {
                     int cpu = cpuBar.getProgress() + 2;
                     VmConfig.set(this, memGb * 1024, cpu);
                     Logger.i("资源配置已保存：" + memGb + "GB 内存 / " + cpu + " 核");
+                })
+                .show();
+    }
+
+    /**
+     * DNS 设置。
+     *
+     * QEMU 用户态网络的 DHCP 只能给 guest 下发一个 IPv4 DNS（libslirp 硬限制：
+     * DHCP option 6 固定 4 字节），所以这里一次选一个；默认国内。
+     */
+    private void showDnsDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(20);
+        box.setPadding(pad, dp(8), pad, 0);
+
+        TextView tip = new TextView(this);
+        tip.setText("飞牛系统使用的 DNS。\n"
+                + "默认国内（阿里 223.5.5.5），访问国外服务多时可换国际 DNS。\n"
+                + "改完需重启飞牛生效。");
+        tip.setTextSize(12);
+        tip.setTextColor(DLG_SUB);
+        box.addView(tip);
+
+        String cur = VmConfig.dns(this);
+
+        String[][] presets = {
+                {"国内 · 阿里 DNS", "223.5.5.5"},
+                {"国内 · 腾讯 DNS", "119.29.29.29"},
+                {"国内 · 114 DNS", "114.114.114.114"},
+                {"国际 · Google", "8.8.8.8"},
+                {"国际 · Cloudflare", "1.1.1.1"},
+        };
+        for (String[] p : presets) {
+            boolean selected = p[1].equals(cur);
+            Button b = new Button(this);
+            b.setText((selected ? "✓ " : "") + p[0] + "  " + p[1]);
+            b.setTextSize(14);
+            b.setTextColor(selected ? DLG_ACCENT : DLG_TEXT);
+            b.setAllCaps(false);
+            b.setOnClickListener(v -> {
+                VmConfig.setDns(this, p[1]);
+                Logger.i("DNS 已设置为 " + p[1] + "（重启飞牛生效）");
+                showDnsDialog();
+            });
+            box.addView(b);
+        }
+
+        Button custom = new Button(this);
+        custom.setText("自定义 DNS…");
+        custom.setTextSize(14);
+        custom.setTextColor(DLG_ACCENT);
+        custom.setAllCaps(false);
+        custom.setOnClickListener(v -> showCustomDnsDialog());
+        box.addView(custom);
+
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("DNS 设置")
+                .setView(box)
+                .setNeutralButton("恢复默认", (d, w) -> {
+                    VmConfig.resetDns(this);
+                    Logger.i("DNS 已恢复默认（" + VmConfig.DEFAULT_DNS + "）");
+                    showDnsDialog();
+                })
+                .setPositiveButton("完成", null)
+                .show();
+    }
+
+    private void showCustomDnsDialog() {
+        android.widget.EditText in = new android.widget.EditText(this);
+        in.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        in.setHint("如 223.5.5.5");
+        in.setText(VmConfig.dns(this));
+        in.setSelection(in.getText().length());
+
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("自定义 DNS")
+                .setView(in)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", (d, w) -> {
+                    String s = in.getText().toString().trim();
+                    if (!s.matches("^\\d{1,3}(\\.\\d{1,3}){3}$")) {
+                        Logger.i("DNS 格式无效：" + s);
+                        return;
+                    }
+                    VmConfig.setDns(this, s);
+                    Logger.i("DNS 已设置为 " + s + "（重启飞牛生效）");
+                    showDnsDialog();
                 })
                 .show();
     }

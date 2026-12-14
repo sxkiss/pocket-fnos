@@ -10,7 +10,7 @@ import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** 飞牛 Web 管理页（127.0.0.1:8000）全屏容器 */
+/** 飞牛 Web 管理页（127.0.0.1:5666）全屏容器 */
 public class AdminActivity extends Activity {
     static void open(Activity from, int port) {
         android.content.Intent it = new android.content.Intent(from, AdminActivity.class);
@@ -82,7 +82,7 @@ public class AdminActivity extends Activity {
         root.addView(web, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
-        int port = getIntent().getIntExtra("port", 8000);
+        int port = getIntent().getIntExtra("port", 5666);
         web.loadUrl("http://127.0.0.1:" + port);
     }
 

@@ -31,7 +31,7 @@ public class FnosService extends Service {
                     NotificationManager.IMPORTANCE_LOW));
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setContentTitle("口袋飞牛运行中")
-                .setContentText("fnOS 服务: 127.0.0.1:8000")
+                .setContentText("fnOS 服务: 127.0.0.1:5666")
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .build();
         startForeground(1, n);
@@ -197,7 +197,7 @@ public class FnosService extends Service {
                 } catch (Throwable t) { log("读 console.log 失败: " + t.getMessage()); }
             }, "qemu-health").start();
 
-            // 4) 监控：等 nginx 起来（端口转发 8001 → guest 5666）
+            // 4) 监控：等 nginx 起来（端口映射 5666 → guest 5666）
             new Thread(() -> watchReady(), "qemu-watch").start();
 
         } catch (Throwable t) {

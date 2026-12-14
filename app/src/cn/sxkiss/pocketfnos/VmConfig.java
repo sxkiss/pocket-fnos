@@ -15,10 +15,13 @@ final class VmConfig {
     private static final String K_MEM = "mem_mb";
     private static final String K_CPU = "cpu_cores";
     private static final String K_PORTS = "port_forwards";
+    private static final String K_DNS = "dns_server";
 
     /** 默认端口映射（飞牛标准服务，用户可在 APP 里增删） */
-    static final String DEFAULT_PORTS =
-            "5666:5666,5667:5667,8001:5666,8002:5667,8000:8000";
+    static final String DEFAULT_PORTS = "5666:5666,5667:5667";
+
+    /** 默认 DNS：国内（阿里公共 DNS）。注意 QEMU user-mode 只能给 guest 下发一个 DNS */
+    static final String DEFAULT_DNS = "223.5.5.5";
 
     /** 端口映射列表（host:guest 形式，未设置返回默认） */
     static java.util.List<int[]> ports(Context c) {
@@ -51,6 +54,20 @@ final class VmConfig {
 
     static void resetPorts(Context c) {
         sp(c).edit().remove(K_PORTS).apply();
+    }
+
+    /** 生效 DNS（未设置返回国内默认） */
+    static String dns(Context c) {
+        String s = sp(c).getString(K_DNS, DEFAULT_DNS);
+        return (s == null || s.trim().isEmpty()) ? DEFAULT_DNS : s.trim();
+    }
+
+    static void setDns(Context c, String dns) {
+        sp(c).edit().putString(K_DNS, dns).apply();
+    }
+
+    static void resetDns(Context c) {
+        sp(c).edit().remove(K_DNS).apply();
     }
 
     /** 手机总内存 MB */

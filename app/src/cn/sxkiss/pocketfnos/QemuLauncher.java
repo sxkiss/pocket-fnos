@@ -19,9 +19,8 @@ import java.util.List;
  * 安装判定：只看 installed.flag，安装程序完成后才写入。
  */
 final class QemuLauncher {
-    static final int PORT_WEB = 8000;    // 飞牛 Web
-    static final int PORT_HTTP = 8001;   // 宿主 8001 → guest 5666
-    static final int PORT_HTTPS = 8002;  // 宿主 8002 → guest 5667
+    static final int PORT_WEB = 5666;    // 飞牛 Web
+    static final int PORT_HTTPS = 5667;  // 飞牛 Web HTTPS
 
     static final int SYSTEM_GB = 20;
     static final int DATA_GB = 50;
@@ -112,6 +111,10 @@ final class QemuLauncher {
         for (int[] p : VmConfig.ports(context)) {
             fwd.append(",hostfwd=tcp:0.0.0.0:").append(p[0]).append("-:").append(p[1]);
         }
+        // DNS：显式指定，绕过 Termux 版 libslirp 硬编码的 /data/data/com.termux/.../resolv.conf
+        // （该路径在 APP 环境不存在，导致 guest 拿不到上游 DNS、域名解析全挂）。
+        // 非 restricted 模式下 dns= 可为任意公网地址，guest 的 53 查询走 slirp NAT 转发。
+        fwd.append(",dns=").append(VmConfig.dns(context));
         a.add("-netdev"); a.add(fwd.toString());
         a.add("-device"); a.add("virtio-net-pci,netdev=n0,romfile=");
         return a;
