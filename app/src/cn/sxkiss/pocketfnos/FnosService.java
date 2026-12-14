@@ -48,6 +48,38 @@ public class FnosService extends Service {
     }
 
     /**
+     * 写 libslirp 读取的 resolv.conf。
+     *
+     * 背景：guest 发往 vnameserver（DHCP 下发的 DNS）的 53 包会被 libslirp 截获，
+     * 不按目标地址转发，而是用 get_dns_addr() 从本文件读到的 DNS 再转发出去
+     * （libslirp socket.c sotranslate_out4）。内置库的路径已打补丁指向
+     * /data/data/<pkg>/dns/resolv.conf，所以这里必须把真实可用的 DNS 写进去，
+     * 否则 get_dns_addr 返回 -1 → EPERM → DNS 包全部丢弃 → 飞牛系统整体没网。
+     */
+    private void writeResolvConf(File filesDir) {
+        try {
+            File dnsDir = new File(filesDir.getParentFile(), "dns");
+            if (!dnsDir.exists() && !dnsDir.mkdirs()) {
+                log("resolv.conf 目录创建失败: " + dnsDir);
+                return;
+            }
+            File rc = new File(dnsDir, "resolv.conf");
+            StringBuilder sb = new StringBuilder();
+            sb.append("# 口袋飞牛：libslirp 读取的上游 DNS\n");
+            String primary = VmConfig.dns(this);
+            sb.append("nameserver ").append(primary).append('\n');
+            // 补一个备用（国内/国际各一，主用用户选择，备用手动错开）
+            String backup = "223.5.5.5".equals(primary) ? "119.29.29.29" : "223.5.5.5";
+            sb.append("nameserver ").append(backup).append('\n');
+            java.nio.file.Files.write(rc.toPath(),
+                    sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            log("resolv.conf 已写入: " + primary + " / " + backup + " → " + rc.getAbsolutePath());
+        } catch (Throwable t) {
+            log("写 resolv.conf 失败: " + t.getMessage());
+        }
+    }
+
+    /**
      * QEMU 全系统启动。
      * 首次：准备固件与虚拟磁盘，进入安装程序；
      * 之后：从磁盘启动系统。
@@ -57,6 +89,12 @@ public class FnosService extends Service {
             File filesDir = getFilesDir();
             File nld = new File(getApplicationInfo().nativeLibraryDir);
             File vm = QemuLauncher.vmDir(filesDir);
+
+            // 0-a) 写 resolv.conf 给 libslirp 读。
+            // 内置 libslirp 的 resolv.conf 路径已打补丁指向 /data/data/<pkg>/dns/resolv.conf，
+            // 因为 guest 发往 vnameserver 的 53 包会被 slirp 截获、用它读到的 DNS 去转发
+            // （libslirp socket.c: sotranslate_out4）。读不到就 EPERM 丢包 → 整个系统没网。
+            writeResolvConf(filesDir);
 
             // 0) QEMU 数据文件（rom/keymaps）：assets/qemu-share → filesDir/qemu/share
             deployQemuShare(filesDir);
