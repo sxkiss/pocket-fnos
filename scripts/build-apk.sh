@@ -8,15 +8,11 @@ BT="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
 JAR="$SDK/platforms/android-36/android.jar"
 O=build/apk
 
-# 版本来自 git：名称=最近 tag，代码=提交数（只增不减，保证可覆盖安装）
-[ -n "$VERSION_NAME" ] || VERSION_NAME="$(git describe --tags --match 'v[0-9]*' 2>/dev/null | sed 's/^v//')"
-[ -n "$VERSION_NAME" ] || VERSION_NAME="0.1-test"
-# versionCode 铁律：必须显式传 VERSION_CODE！默认值只做兜底提醒，绝不静默使用
-# 历史已发版本 vc90 (v0.4.67)，新包必须 > 90；2026-12-12 vc31 误发导致降级拒绝安装
-if [ -z "$VERSION_CODE" ]; then
-  echo "!! 必须显式传 VERSION_CODE（历史最高 vc90，新包须 > 90），禁止静默用提交数"
-  VERSION_CODE="$(git rev-list --count HEAD 2>/dev/null)"
-fi
+# 版本铁律（boss 2026-12-14 定）：本地构建版本永远固定 1.5.1 / vc235，不随 git tag 变化。
+# 远程 CI 构建时由 workflow 显式传 VERSION_NAME / VERSION_CODE（如 v1.5.3-237），
+# 不受此默认值影响。本地直接跑本脚本即产出固定的 1.5.1/235。
+VERSION_NAME="${VERSION_NAME:-1.5.1}"
+VERSION_CODE="${VERSION_CODE:-235}"
 echo "build-apk.sh: 口袋飞牛 version $VERSION_NAME ($VERSION_CODE)"
 
 rm -rf "$O" && mkdir -p "$O/classes" "$O/dex" "$O/gen"
