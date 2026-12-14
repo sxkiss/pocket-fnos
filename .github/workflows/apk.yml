@@ -106,9 +106,35 @@ jobs:
           name: pocket-fnos-apk
           path: build/apk/pocket-fnos.apk
 
+      - name: 生成更新说明
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          OUT="$RUNNER_TEMP/release_notes.md"
+          # 取上一个 tag，生成本次变更列表（fetch-depth:0 已拿到全部历史）
+          PREV=$(git tag --sort=-creatordate | grep -v "^${GITHUB_REF_NAME}$" | head -1)
+          {
+            echo "## 口袋飞牛 ${GITHUB_REF_NAME}"
+            echo
+            # tag 注释作为一句总述
+            NOTE=$(git tag -l --format='%(contents)' "${GITHUB_REF_NAME}" 2>/dev/null)
+            if [ -n "$NOTE" ]; then echo "$NOTE"; echo; fi
+            echo "### 更新内容"
+            if [ -n "$PREV" ]; then
+              git log --pretty='- %s' "${PREV}..${GITHUB_REF_NAME}" | head -30
+            else
+              git log --pretty='- %s' -10
+            fi
+            echo
+            echo "---"
+            echo "安装包：pocket-fnos.apk（覆盖安装，数据保留）"
+          } > "$OUT"
+          echo "--- release notes (prev=$PREV) ---"
+          cat "$OUT"
+
       - name: 发布 Release（仅 tag v*）
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: build/apk/pocket-fnos.apk
+          body_path: ${{ runner.temp }}/release_notes.md
           prerelease: false

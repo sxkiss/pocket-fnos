@@ -24,13 +24,47 @@ import java.io.File;
  */
 public class UpdateChecker {
     private static final String REPO = "sxkiss/pocket-fnos";
-    private static final String API = "https://api.github.com/repos/" + REPO + "/releases/latest";
+
+    /**
+     * 版本信息源（按顺序尝试，命中即用）。
+     *
+     * 国内直连 api.github.com 经常超时/被限流，所以内置镜像源兜底：
+     * gh-proxy.com 可代理 GitHub API 与 release 下载，且支持 Range（断点续传）。
+     * 顺序：国内镜像优先（更快更稳），失败再走官方直连。
+     */
+    private static final String[] API_SOURCES = {
+            "https://gh-proxy.com/https://api.github.com/repos/" + REPO + "/releases/latest",
+            "https://api.github.com/repos/" + REPO + "/releases/latest",
+    };
+
+    /** APK 下载源：镜像 + 官方直连（URL 由 releases JSON 给出，这里做前缀替换） */
+    private static final String[] DOWNLOAD_PROXY_PREFIXES = {
+            "https://gh-proxy.com/",
+            "",   // 直连
+    };
 
     /** 异步检查；只在有新版本时回调 activity 弹窗。检查结果写入日志。 */
     static void check(final Activity activity) {
         new Thread(() -> {
+            String json = null;
+            String usedSource = null;
+            for (String api : API_SOURCES) {
+                try {
+                    String r = Http.get(api);
+                    if (r != null && r.contains("\"tag_name\"")) {
+                        json = r;
+                        usedSource = api.contains("gh-proxy") ? "国内镜像" : "官方直连";
+                        break;
+                    }
+                } catch (Throwable t) {
+                    Logger.i("版本检测源失败(" + (api.contains("gh-proxy") ? "镜像" : "官方") + "): " + t.getMessage());
+                }
+            }
+            if (json == null) {
+                Logger.i("版本检测失败：所有源均不可用");
+                return;
+            }
             try {
-                String json = Http.get(API);
                 String tag = jsonStr(json, "tag_name");
                 String body = jsonStr(json, "body");
                 String apkUrl = firstApkUrl(json);
@@ -38,15 +72,15 @@ public class UpdateChecker {
                         .getPackageInfo(activity.getPackageName(), 0);
                 String cur = pi.versionName;
                 int cmp = compareVersion(cur, stripV(tag));
-                Logger.i("版本检测: 当前 " + cur + " / 最新 " + stripV(tag) + " → " + (cmp < 0 ? "有更新" : "已是最新"));
+                Logger.i("版本检测(" + usedSource + "): 当前 " + cur + " / 最新 " + stripV(tag)
+                        + " → " + (cmp < 0 ? "有更新" : "已是最新"));
                 if (cmp < 0) {
-                    // 即使解析不到 APK 直链也要弹窗（给下载页入口），不能静默不提示
                     final String fTag = stripV(tag), fBody = body, fUrl = apkUrl;
                     if (apkUrl == null) Logger.i("版本检测: 未解析到 APK 直链，弹窗改为打开下载页");
                     activity.runOnUiThread(() -> showUpdateDialog(activity, fTag, fBody, fUrl));
                 }
             } catch (Throwable t) {
-                Logger.i("版本检测失败: " + t.getMessage());
+                Logger.i("版本检测解析失败: " + t.getMessage());
             }
         }, "update-check").start();
     }
@@ -54,8 +88,10 @@ public class UpdateChecker {
     private static void showUpdateDialog(Activity a, String tag, String body, String url) {
         android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(a);
         b.setTitle("发现新版本 " + tag);
-        String notes = (body == null || body.trim().isEmpty()) ? "修复与优化，请更新。" : body.trim();
-        if (notes.length() > 500) notes = notes.substring(0, 500) + "…";
+        String notes = (body == null || body.trim().isEmpty())
+                ? "本次更新包含功能优化与问题修复。\n\n如需查看详细更新内容，可点下方按钮前往发布页。"
+                : body.trim();
+        if (notes.length() > 800) notes = notes.substring(0, 800) + "…";
         b.setMessage("当前版本可更新到 " + tag + "\n\n" + notes);
         if (url != null) {
             // 有 APK 直链：应用内下载安装
@@ -87,22 +123,35 @@ public class UpdateChecker {
         final File dst = new File(a.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
                 "pocket-fnos-" + tag + ".apk");
         new Thread(() -> {
-            try {
-                Download.downloadPlain(url, dst, (done, total) ->
-                        a.runOnUiThread(() -> {
-                            pd.setMax(total > 0 ? (int) (total / 1024) : 100);
-                            pd.setProgress(total > 0 ? (int) (done / 1024) : 0);
-                        }));
-                a.runOnUiThread(() -> {
-                    pd.dismiss();
-                    install(a, dst);
-                });
-            } catch (Throwable t) {
-                a.runOnUiThread(() -> {
-                    pd.dismiss();
-                    Toast.makeText(a, "下载失败: " + t.getMessage(), Toast.LENGTH_LONG).show();
-                });
+            Throwable last = null;
+            // 多源：国内镜像优先，失败再直连
+            for (String prefix : DOWNLOAD_PROXY_PREFIXES) {
+                String u = prefix + url;
+                try {
+                    if (dst.exists()) dst.delete();
+                    Download.downloadPlain(u, dst, (done, total) ->
+                            a.runOnUiThread(() -> {
+                                pd.setMax(total > 0 ? (int) (total / 1024) : 100);
+                                pd.setProgress(total > 0 ? (int) (done / 1024) : 0);
+                            }));
+                    if (dst.length() < 1024 * 1024) throw new java.io.IOException("下载文件过小");
+                    final String srcName = prefix.isEmpty() ? "官方直连" : "国内镜像";
+                    Logger.i("更新包下载完成（" + srcName + "）：" + dst.length() + " 字节");
+                    a.runOnUiThread(() -> {
+                        pd.dismiss();
+                        install(a, dst);
+                    });
+                    return;
+                } catch (Throwable t) {
+                    last = t;
+                    Logger.i("更新包下载失败(" + (prefix.isEmpty() ? "官方" : "镜像") + "): " + t.getMessage());
+                }
             }
+            final Throwable err = last;
+            a.runOnUiThread(() -> {
+                pd.dismiss();
+                Toast.makeText(a, "下载失败: " + (err == null ? "未知错误" : err.getMessage()), Toast.LENGTH_LONG).show();
+            });
         }, "update-dl").start();
     }
 
