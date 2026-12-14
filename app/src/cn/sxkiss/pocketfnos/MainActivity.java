@@ -455,13 +455,20 @@ public class MainActivity extends Activity {
 
     private int lastPort = 5666;
 
-    /** QEMU 模式：默认映射宿主 5666/5667 直通 guest 5666/5667（安装阶段较慢，给足 30 分钟） */
+    /** QEMU 模式：按用户端口映射探测（默认 5666/5667 直通），安装阶段较慢，给足 30 分钟 */
     private int detectPortQemu() {
         boolean logged = false;
+        java.util.LinkedHashSet<Integer> candidates = new java.util.LinkedHashSet<>();
+        candidates.add(5666);
+        candidates.add(5667);
+        for (int[] p : VmConfig.ports(this)) candidates.add(p[0]);
+        int[] ports = new int[candidates.size()];
+        int idx = 0;
+        for (int p : candidates) ports[idx++] = p;
         for (int i = 0; i < 360; i++) {
             // 注意：QEMU hostfwd 一启动就监听宿主端口，TCP 通不代表 guest 服务就绪，
             // 必须拿到真实 HTTP 响应才算飞牛已起（否则会误报"就绪"）
-            for (int p : new int[]{5666, 5667}) {
+            for (int p : ports) {
                 if (!Http.probe("http://127.0.0.1:" + p)) continue;
                 try {
                     String body = Http.get("http://127.0.0.1:" + p + "/");
@@ -670,6 +677,12 @@ public class MainActivity extends Activity {
                 VmConfig.setDns(this, p[1]);
                 Logger.i("DNS 已设置为 " + p[1] + "（重启飞牛生效）");
                 showDnsDialog();
+                // 顺手测一下可达性，不可达就提示（不阻止保存，可能只是暂时不通）
+                final String ip = p[1];
+                new Thread(() -> {
+                    boolean ok = DnsUtil.probe(ip, "www.baidu.com", 3000);
+                    if (!ok) ui.post(() -> toast("提示：" + ip + " 当前解析不通\n如果你的网络访问受限，建议换国内 DNS"));
+                }, "dns-probe").start();
             });
             box.addView(b);
         }
@@ -707,15 +720,31 @@ public class MainActivity extends Activity {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("保存", (d, w) -> {
                     String s = in.getText().toString().trim();
-                    if (!s.matches("^\\d{1,3}(\\.\\d{1,3}){3}$")) {
-                        Logger.i("DNS 格式无效：" + s);
+                    // 严格校验：非法地址会让 QEMU 启动参数解析失败、虚拟机直接起不来
+                    if (!DnsUtil.isValidIpv4(s)) {
+                        toast("DNS 地址无效：" + s + "\n请填 0-255 之间的四段地址，如 223.5.5.5");
                         return;
                     }
-                    VmConfig.setDns(this, s);
-                    Logger.i("DNS 已设置为 " + s + "（重启飞牛生效）");
-                    showDnsDialog();
+                    // 实测可用性：能解析才算数，否则填了也是没网
+                    toast("正在测试 DNS " + s + " …");
+                    new Thread(() -> {
+                        boolean ok = DnsUtil.probe(s, "www.baidu.com", 3000);
+                        ui.post(() -> {
+                            if (!ok) {
+                                toast("DNS " + s + " 无法解析域名，可能不可达\n已取消保存，请换一个");
+                                return;
+                            }
+                            VmConfig.setDns(this, s);
+                            Logger.i("DNS 已设置为 " + s + "（已实测可用，重启飞牛生效）");
+                            showDnsDialog();
+                        });
+                    }, "dns-probe").start();
                 })
                 .show();
+    }
+
+    private void toast(String msg) {
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
     }
 
     /**

@@ -56,14 +56,25 @@ final class VmConfig {
         sp(c).edit().remove(K_PORTS).apply();
     }
 
-    /** 生效 DNS（未设置返回国内默认） */
+    /**
+     * 生效 DNS（未设置或非法时返回国内默认）。
+     *
+     * 必须严格校验：QEMU 的 dns= 参数非法会让 inet_aton 失败、QEMU 直接退出，
+     * 表现是整个虚拟机起不来（彻底没网）。所以这里做最后一道兜底。
+     */
     static String dns(Context c) {
         String s = sp(c).getString(K_DNS, DEFAULT_DNS);
-        return (s == null || s.trim().isEmpty()) ? DEFAULT_DNS : s.trim();
+        if (s == null || s.trim().isEmpty()) return DEFAULT_DNS;
+        s = s.trim();
+        return DnsUtil.isValidIpv4(s) ? s : DEFAULT_DNS;
     }
 
+    /** 保存 DNS（非法地址直接忽略，避免写出会让 QEMU 起不来的值） */
     static void setDns(Context c, String dns) {
-        sp(c).edit().putString(K_DNS, dns).apply();
+        if (dns == null) return;
+        String s = dns.trim();
+        if (!DnsUtil.isValidIpv4(s)) return;
+        sp(c).edit().putString(K_DNS, s).apply();
     }
 
     static void resetDns(Context c) {
